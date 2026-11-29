@@ -2,6 +2,10 @@
 
 Running several Claude Code chats at once and never noticing when one of them is waiting for you?
 
+![mbz-waiting-chats mockup](mockup.png)
+
+*Mockup – chat names are examples.*
+
 This mod draws a calm pastel line above the prompt – in **every** chat – for each **other** chat that has finished its turn and is waiting for your answer:
 
 ```
