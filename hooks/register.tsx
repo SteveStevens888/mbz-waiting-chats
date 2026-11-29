@@ -16,14 +16,24 @@ const EMOJI: Record<string, string> = {
   '🟡': '#FFF1A8', '🔵': '#A9D6F5', '🟤': '#D7C4B7', '⚪': '#EEEEEE',
 }
 
-async function appSession($: EngineInterface, cliId: string): Promise<{ localId: string; title: string } | null> {
+async function appSession(
+  $: EngineInterface,
+  cliId: string,
+): Promise<{ localId: string; title: string; scheduled: boolean } | null> {
   try {
     await ensureHome($)
     const r = await $.process.run(['grep', '-rl', cliId, sessionsDir()])
     const files = r.stdout.split('\n').filter(l => /\/local_[^/]+\.json$/.test(l))
     for (const file of files) {
-      const d = JSON.parse(await $.fs.read(file)) as { sessionId?: string; cliSessionId?: string; title?: string }
-      if (d.sessionId && d.cliSessionId === cliId) return { localId: d.sessionId, title: d.title ?? '' }
+      const d = JSON.parse(await $.fs.read(file)) as {
+        sessionId?: string
+        cliSessionId?: string
+        title?: string
+        scheduledTaskId?: string
+      }
+      if (d.sessionId && d.cliSessionId === cliId) {
+        return { localId: d.sessionId, title: d.title ?? '', scheduled: Boolean(d.scheduledTaskId) }
+      }
     }
     return null
   } catch {
@@ -64,16 +74,25 @@ function fileOf(id: string): string {
 }
 
 // lastFocusedAt der kürzlich geänderten Desktop-Sessions: wann Mel zuletzt in welchem Chat war.
-async function focusTimes($: EngineInterface): Promise<{ times: Map<string, number>; current: string }> {
+// Dazu: welche Chats Läufe geplanter Aufgaben sind (scheduledTaskId) – die werden nie gemeldet.
+async function focusTimes(
+  $: EngineInterface,
+): Promise<{ times: Map<string, number>; current: string; scheduled: Set<string> }> {
   const times = new Map<string, number>()
+  const scheduled = new Set<string>()
   let current = ''
   let best = 0
   try {
     const r = await $.process.run([
       'find', sessionsDir(), '-name', 'local_*.json', '-mmin', '-720',
-      '-exec', 'grep', '-Ho', '"lastFocusedAt": *[0-9]*', '{}', '+',
+      '-exec', 'grep', '-Ho', '-e', '"lastFocusedAt": *[0-9]*', '-e', '"scheduledTaskId": *"[^"]', '{}', '+',
     ])
     for (const line of r.stdout.split('\n')) {
+      const s = /(local_[^/]+)\.json:"scheduledTaskId"/.exec(line)
+      if (s?.[1]) {
+        scheduled.add(s[1])
+        continue
+      }
       const m = /(local_[^/]+)\.json:"lastFocusedAt": *(\d+)/.exec(line)
       if (!m || !m[1] || !m[2]) continue
       const at = Number(m[2])
@@ -83,7 +102,7 @@ async function focusTimes($: EngineInterface): Promise<{ times: Map<string, numb
   } catch {
     // ohne Desktop-App: keine Fokus-Infos
   }
-  return { times, current }
+  return { times, current, scheduled }
 }
 
 async function readBoard($: EngineInterface, myId: string, t: number): Promise<Waiting[]> {
@@ -101,8 +120,8 @@ async function readBoard($: EngineInterface, myId: string, t: number): Promise<W
       if (w.seen || t - w.since >= MAX_AGE) continue
       const localId = w.link?.split('/').pop() ?? ''
       const seenAt = focus.times.get(localId) ?? 0
-      if (localId && (seenAt > w.since || focus.current === localId)) {
-        // Mel war seitdem in diesem Chat (oder ist gerade drin): nicht mehr melden
+      if (localId && (seenAt > w.since || focus.current === localId || focus.scheduled.has(localId))) {
+        // Mel war seitdem in diesem Chat (oder ist gerade drin) oder es ist eine geplante Aufgabe: nicht mehr melden
         await $.fs.write(`${DIR}/${f.name}`, JSON.stringify({ ...w, seen: true }))
         continue
       }
@@ -145,13 +164,13 @@ export const register: Register = on => {
     const result = await next(e)
     if (e.agentId) return result
     if (!myId) myId = await $.session.id()
-    if (e.isAborted || !asksSomething(e.answer)) {
+    const app = await appSession($, myId)
+    if (e.isAborted || app?.scheduled || !asksSomething(e.answer)) {
       await clearEntry($, myId)
       return result
     }
     const cwd = await $.session.cwd()
     const folder = cwd.split('/').filter(Boolean).pop()?.trim() ?? 'Chat'
-    const app = await appSession($, myId)
     const title = app?.title || folder
     const mark = Object.keys(EMOJI).find(k => title.startsWith(k))
     const name = mark ? title.slice(mark.length).trim() : title

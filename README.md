@@ -16,7 +16,7 @@ This mod draws a calm pastel line above the prompt – in **every** chat – for
 - one pastel color per chat, no blinking
 - shows the chat's real title (Claude desktop app) or its project folder
 - **click the line to jump to that chat** (Claude desktop app on macOS)
-- only chats that ask you something or report a finished task are shown – plain progress updates are not
+- only chats that ask you something or report a finished task are shown – plain progress updates and runs of scheduled tasks are not
 - a line disappears once you have opened that chat (desktop app), when you answer there, or with `×`
 
 ## Install
