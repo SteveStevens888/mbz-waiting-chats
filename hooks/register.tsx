@@ -9,7 +9,7 @@ const now = atom({ plugin: 'mbz-waiting-chats', key: 'now' } as const, 0)
 const COLORS = ['#C9B6F2', '#A8E6C1', '#F7B8D2', '#FFD8A8', '#A9D6F5', '#F5B7A6', '#A8E8E0', '#E3F2A6']
 const MAX_AGE = 12 * 60 * 60 * 1000
 
-type Entry = { name: string; color: string; since: number; link?: string }
+type Entry = { name: string; color: string; since: number; link?: string; seen?: boolean }
 
 const EMOJI: Record<string, string> = {
   '🟣': '#C9B6F2', '🟢': '#A8E6C1', '🔴': '#F5B7A6', '🟠': '#FFD8A8',
@@ -63,10 +63,34 @@ function fileOf(id: string): string {
   return `${boardDir()}/${id.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`
 }
 
+// lastFocusedAt der kürzlich geänderten Desktop-Sessions: wann Mel zuletzt in welchem Chat war.
+async function focusTimes($: EngineInterface): Promise<{ times: Map<string, number>; current: string }> {
+  const times = new Map<string, number>()
+  let current = ''
+  let best = 0
+  try {
+    const r = await $.process.run([
+      'find', sessionsDir(), '-name', 'local_*.json', '-mmin', '-720',
+      '-exec', 'grep', '-Ho', '"lastFocusedAt": *[0-9]*', '{}', '+',
+    ])
+    for (const line of r.stdout.split('\n')) {
+      const m = /(local_[^/]+)\.json:"lastFocusedAt": *(\d+)/.exec(line)
+      if (!m || !m[1] || !m[2]) continue
+      const at = Number(m[2])
+      times.set(m[1], at)
+      if (at > best) { best = at; current = m[1] }
+    }
+  } catch {
+    // ohne Desktop-App: keine Fokus-Infos
+  }
+  return { times, current }
+}
+
 async function readBoard($: EngineInterface, myId: string, t: number): Promise<Waiting[]> {
   await ensureHome($)
   const DIR = boardDir()
   if (!(await $.fs.exists(DIR))) return []
+  const focus = await focusTimes($)
   const out: Waiting[] = []
   for (const f of await $.fs.list(DIR)) {
     if (f.kind !== 'file' || !f.name.endsWith('.json') || f.size === 0) continue
@@ -74,7 +98,15 @@ async function readBoard($: EngineInterface, myId: string, t: number): Promise<W
     if (id === myId.replace(/[^a-zA-Z0-9_-]/g, '_')) continue
     try {
       const w = JSON.parse(await $.fs.read(`${DIR}/${f.name}`)) as Entry
-      if (t - w.since < MAX_AGE) out.push({ id, ...w })
+      if (w.seen || t - w.since >= MAX_AGE) continue
+      const localId = w.link?.split('/').pop() ?? ''
+      const seenAt = focus.times.get(localId) ?? 0
+      if (localId && (seenAt > w.since || focus.current === localId)) {
+        // Mel war seitdem in diesem Chat (oder ist gerade drin): nicht mehr melden
+        await $.fs.write(`${DIR}/${f.name}`, JSON.stringify({ ...w, seen: true }))
+        continue
+      }
+      out.push({ id, ...w })
     } catch {
       // leere oder halbe Datei: überspringen
     }
@@ -94,7 +126,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     myId = await $.session.id()
-    $.clock.every(700, async () => {
+    $.clock.every(2000, async () => {
       const t = await $.clock.now()
       const list = await readBoard($, myId, t)
       await update($, waiting, () => list)
