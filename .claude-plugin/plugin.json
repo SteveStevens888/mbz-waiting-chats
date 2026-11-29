@@ -1,6 +1,6 @@
 {
   "name": "mbz-waiting-chats",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Shows a calm pastel line above the prompt for every other Claude Code chat that is waiting for you – click it to jump there.",
   "types": "./types/index.d.ts",
   "license": "MIT"

@@ -47,6 +47,16 @@ async function ensureHome($: EngineInterface): Promise<void> {
   HOME = r.stdout.trim()
 }
 
+// Nur melden, wenn die Antwort am Ende eine Frage stellt (letzte ~400 Zeichen, ohne Links/Code).
+function asksSomething(answer: string): boolean {
+  const tail = answer
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .trim()
+    .slice(-400)
+  return /\?/.test(tail)
+}
+
 function fileOf(id: string): string {
   return `${boardDir()}/${id.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`
 }
@@ -101,6 +111,10 @@ export const register: Register = on => {
     const result = await next(e)
     if (e.agentId) return result
     if (!myId) myId = await $.session.id()
+    if (e.isAborted || !asksSomething(e.answer)) {
+      await clearEntry($, myId)
+      return result
+    }
     const cwd = await $.session.cwd()
     const folder = cwd.split('/').filter(Boolean).pop()?.trim() ?? 'Chat'
     const app = await appSession($, myId)
@@ -132,6 +146,7 @@ export const register: Register = on => {
           const mins = Math.max(0, Math.round((t - w.since) / 60000))
           return (
             <Box key={w.id} flexDirection="row" gap={1} alignSelf="flex-start" flexGrow={0}>
+              <Text size="body" color={w.color} bold>◀</Text>
               {w.link ? (
                 <Button
                   key={`go-${w.id}`}
@@ -140,16 +155,12 @@ export const register: Register = on => {
                     if (w.link) await $.process.run(['open', w.link])
                   }}
                 >
-                  <Text size="body" color={w.color} bold>
-                    {`◀ ${w.name} wartet auf dich`}
-                  </Text>
+                  {w.name}
                 </Button>
               ) : (
-                <Text size="body" color={w.color} bold>
-                  {`◀ ${w.name} wartet auf dich`}
-                </Text>
+                <Text size="body" color={w.color} bold>{w.name}</Text>
               )}
-              <Text size="body" color={w.color}>{`seit ${mins} Min`}</Text>
+              <Text size="body" color={w.color}>{`wartet auf dich · seit ${mins} Min`}</Text>
               <Button
                 key={`x-${w.id}`}
                 plain
