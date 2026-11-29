@@ -1,0 +1,5 @@
+{
+  "name": "mbz-waiting-chats",
+  "owner": { "name": "SteveStevens888" },
+  "plugins": [{ "name": "mbz-waiting-chats", "source": "./", "description": "Pastel line above the prompt for every other Claude Code chat that is waiting for you – click to jump there." }]
+}
