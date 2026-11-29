@@ -20,11 +20,12 @@ async function appSession($: EngineInterface, cliId: string): Promise<{ localId:
   try {
     await ensureHome($)
     const r = await $.process.run(['grep', '-rl', cliId, sessionsDir()])
-    const file = r.stdout.split('\n').find(l => /\/local_[^/]+\.json$/.test(l))
-    if (!file) return null
-    const d = JSON.parse(await $.fs.read(file)) as { sessionId?: string; title?: string }
-    if (!d.sessionId) return null
-    return { localId: d.sessionId, title: d.title ?? '' }
+    const files = r.stdout.split('\n').filter(l => /\/local_[^/]+\.json$/.test(l))
+    for (const file of files) {
+      const d = JSON.parse(await $.fs.read(file)) as { sessionId?: string; cliSessionId?: string; title?: string }
+      if (d.sessionId && d.cliSessionId === cliId) return { localId: d.sessionId, title: d.title ?? '' }
+    }
+    return null
   } catch {
     return null
   }
