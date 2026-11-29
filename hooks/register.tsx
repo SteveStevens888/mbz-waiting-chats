@@ -47,14 +47,16 @@ async function ensureHome($: EngineInterface): Promise<void> {
   HOME = r.stdout.trim()
 }
 
-// Nur melden, wenn die Antwort am Ende eine Frage stellt (letzte ~400 Zeichen, ohne Links/Code).
+// Nur melden, wenn die Antwort am Ende eine Frage stellt oder eine Aufgabe fertig meldet
+// (letzte ~400 Zeichen, ohne Links/Code). Reine Zwischenstände zählen nicht.
+const DONE = /(ziel erreicht|fertig|erledigt|abgeschlossen|gebaut|ist online|veröffentlicht|\bdone\b|finished|completed|built|deployed|published|✅)/i
 function asksSomething(answer: string): boolean {
   const tail = answer
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/https?:\/\/\S+/g, ' ')
     .trim()
     .slice(-400)
-  return /\?/.test(tail)
+  return /\?/.test(tail) || DONE.test(tail)
 }
 
 function fileOf(id: string): string {
